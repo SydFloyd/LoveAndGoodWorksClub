@@ -6,7 +6,7 @@ export default function JoinPage() {
       <h1>Join the club</h1>
       <p>
         Tell us who you are. Once an administrator approves your request, we’ll email you a private
-        sign-in link.
+        link to choose your password.
       </p>
       <MembershipForm />
     </section>

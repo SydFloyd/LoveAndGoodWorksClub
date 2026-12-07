@@ -562,3 +562,9 @@ td {
 
 .setup-reminder { margin-bottom: 1rem; }
 .account-panel details form { margin-top: .75rem; }
+
+.password-field { display: grid; gap: .35rem; }
+.password-field .show-password { display: flex; align-items: center; gap: .5rem; font-weight: normal; width: fit-content; cursor: pointer; }
+.password-field .show-password input { width: 1.1rem; min-height: 0; height: 1.1rem; margin: 0; }
+.account-panel summary { cursor: pointer; }
+.account-panel details[open] > p { margin-block: .7rem; }

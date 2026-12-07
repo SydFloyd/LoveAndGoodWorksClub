@@ -1,25 +1,36 @@
 import Link from "next/link";
-import { currentAccount } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { currentAccount, getSignInMethods } from "@/lib/auth";
 import { PasskeyButton, SetupLinkForm } from "@/components/AccountForms";
+import { FirstPasswordForm, PasswordSignIn } from "@/components/PasswordForms";
 
 export default async function AccountPage() {
   const account = await currentAccount();
   const status = account?.profile?.status;
   if (account && status === "approved") {
-    const [keys] = await sql<{ enrolled: boolean }[]>`
-      select exists(select from passkey where "userId" = ${account.id}) as enrolled`;
+    const { has_password, has_passkey } = await getSignInMethods(account.id);
     return (
       <section className="card account-panel stack">
-        <h1>{keys.enrolled ? "Your account" : "Set up your sign-in"}</h1>
-        <p>
-          {keys.enrolled
-            ? "You have a passkey for this site."
-            : "Your membership is approved. Save a passkey to sign in with your usual device unlock, such as your fingerprint, face, or PIN."}
-        </p>
-        <PasskeyButton setup additional={keys.enrolled} />
+        <h1>{has_password ? "Your account" : "Choose your password"}</h1>
+        {has_password ? (
+          <p>You can sign in with {account.email} and your password.</p>
+        ) : (
+          <>
+            <p>Save a password to use the next time you sign in.</p>
+            <FirstPasswordForm email={account.email} />
+          </>
+        )}
+        <details open={has_passkey || undefined}>
+          <summary>Passkeys (optional)</summary>
+          <p>
+            {has_passkey
+              ? "You already have a passkey for this site."
+              : "You can also use your device’s fingerprint, face recognition, or PIN to sign in."}
+          </p>
+          <PasskeyButton setup additional={has_passkey} />
+        </details>
         <details>
-          <summary>Need a fresh setup link?</summary>
+          <summary>Need a private setup link?</summary>
+          <p>Use this link to reset your password or recover your account.</p>
           <SetupLinkForm />
         </details>
         <Link href="/prayer">Continue to the prayer list</Link>
@@ -39,12 +50,18 @@ export default async function AccountPage() {
     );
   return (
     <section className="card account-panel stack">
-      <h1>Member access</h1>
+      <h1>Member sign-in</h1>
+      <PasswordSignIn />
+      <details>
+        <summary>Forgot your password?</summary>
+        <p>
+          Open the private link in your club approval email to choose a new password. An expired or
+          used link lets you request a fresh one. If you’ve lost the email, a club administrator can
+          send you a setup link.
+        </p>
+      </details>
       <PasskeyButton />
-      <p>
-        Signing in for the first time or need a new passkey? Open the private link in your approval
-        email.
-      </p>
+      <p>First time here? Open your approval email to choose your password.</p>
       <Link href="/account/join">Request membership</Link>
     </section>
   );

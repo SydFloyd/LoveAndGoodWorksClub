@@ -20,6 +20,7 @@ export async function reviewMember(form: FormData) {
       if (!rows.length) return;
       await tx`update membership_invitations set revoked_at = now() where user_id = ${id} and revoked_at is null`;
       await tx`delete from session where "userId" = ${id}`;
+      await tx`delete from account where "userId" = ${id} and "providerId" = 'credential'`;
       await tx`delete from passkey where "userId" = ${id}`;
     });
     notice = "declined";

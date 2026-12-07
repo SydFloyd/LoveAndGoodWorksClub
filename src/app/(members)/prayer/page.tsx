@@ -23,7 +23,7 @@ async function sharePrayer(form: FormData) {
 export default async function PrayerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ list?: string; error?: string; posted?: string }>;
+  searchParams: Promise<{ list?: string; error?: string; posted?: string; password?: string }>;
 }) {
   const account = await requireMember();
   const params = await searchParams;
@@ -38,6 +38,7 @@ export default async function PrayerPage({
     : [];
   return (
     <>
+      {params.password === "saved" && <p className="card" role="status">Your password is saved. Use your email and password next time you sign in.</p>}
       <div className="section-heading">
         <h1>Prayer</h1>
         <div className="action-row">

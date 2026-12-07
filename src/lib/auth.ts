@@ -4,6 +4,7 @@ import { passkey } from "@better-auth/passkey";
 import { z } from "zod";
 import { getSessionCookie, setSessionCookie } from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
+import { minPasswordLength, maxPasswordLength } from "@/lib/password-policy";
 import { redeemInvitation } from "@/lib/invitations";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -21,6 +22,24 @@ function configureAuth() {
     baseURL: BETTER_AUTH_URL,
     secret: BETTER_AUTH_SECRET,
     database: new Pool({ connectionString: DATABASE_URL, max: 3 }),
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: true,
+      requireEmailVerification: true,
+      minPasswordLength,
+      maxPasswordLength,
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => {
+            const [member] =
+              await sql`select from members where user_id = ${session.userId} and status = 'approved'`;
+            return member ? { data: session } : false;
+          },
+        },
+      },
+    },
     plugins: [
       passkey({
         rpID: new URL(BETTER_AUTH_URL).hostname,
@@ -35,10 +54,13 @@ function configureAuth() {
             "/club-invitation/accept",
             {
               method: "POST",
-              body: z.object({ token: z.string().max(64) }),
+              body: z.object({
+                token: z.string().max(64),
+                newPassword: z.string().min(minPasswordLength).max(maxPasswordLength).optional(),
+              }),
             },
             async (ctx) => {
-              const result = await redeemInvitation(sql, ctx.body.token);
+              const result = await redeemInvitation(sql, ctx.body.token, ctx.body.newPassword);
               if (result.status !== "accepted") return ctx.json({ status: result.status });
               const user = await ctx.context.internalAdapter.findUserById(result.userId);
               if (!user?.emailVerified) throw ctx.error("UNAUTHORIZED");
@@ -77,6 +99,13 @@ export const currentAccount = cache(async () => {
   `;
   return { id: session.user.id, email: session.user.email, profile };
 });
+
+export async function getSignInMethods(userId: string) {
+  const [methods] = await sql<{ has_passkey: boolean; has_password: boolean }[]>`
+    select exists(select from passkey where "userId" = ${userId}) as has_passkey,
+      exists(select from account where "userId" = ${userId} and "providerId" = 'credential' and password is not null) as has_password`;
+  return methods;
+}
 
 export async function requireMember() {
   const account = await currentAccount();

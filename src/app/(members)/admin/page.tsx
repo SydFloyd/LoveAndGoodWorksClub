@@ -37,7 +37,8 @@ export default async function AdminPage({
       }[]
     >`
       select m.user_id, m.first_name, m.last_name, u.email, m.status, m.is_admin,
-        exists(select from passkey p where p."userId" = m.user_id) as enrolled,
+        (exists(select from passkey p where p."userId" = m.user_id) or
+         exists(select from account a where a."userId" = m.user_id and a."providerId" = 'credential' and a.password is not null)) as enrolled,
         (select i.delivery from membership_invitations i where i.user_id = m.user_id and i.revoked_at is null order by i.issued_at desc limit 1) as delivery
       from members m join "user" u on u.id = m.user_id
       order by (m.status = 'pending') desc, m.requested_at desc`,
@@ -62,7 +63,7 @@ export default async function AdminPage({
                 {m.is_admin ? "Administrator" : m.status}
                 {m.status === "approved" &&
                   (m.enrolled
-                    ? " · Passkey set up"
+                    ? " · Sign-in set up"
                     : m.delivery === "sent"
                       ? " · Invitation sent"
                       : m.delivery

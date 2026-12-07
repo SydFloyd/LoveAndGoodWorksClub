@@ -44,7 +44,7 @@ export function PasskeyButton({
   }
   return (
     <div className="stack">
-      <button type="button" className="button-primary" onClick={proceed} disabled={busy}>
+      <button type="button" className="button-outline" onClick={proceed} disabled={busy}>
         {busy
           ? "Waiting for your device…"
           : setup

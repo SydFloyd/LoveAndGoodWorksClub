@@ -1,6 +1,6 @@
 # Love & Good Works Club
 
-The public home features the club graphic and Hebrews 10:24–25. Visitors submit one membership request with their name, email, and optional birthday. An administrator reviews the queue at `/admin`. Approval sends the first email. Opening the private link verifies the address, signs the member in, and offers passkey setup. Returning members sign in with their device unlock. Existing signed-in members can enroll under Account.
+The public home features the club graphic and Hebrews 10:24–25. Visitors submit one membership request with their name, email, and optional birthday. An administrator reviews the queue at `/admin`. Approval sends the first email. The private link lets the member choose a password, verify their email, and sign in. Returning members use email and password. Passkeys remain optional. Existing signed-in members can set their first password under Account.
 
 ## Local setup
 
@@ -15,11 +15,11 @@ Run `npm run db:init` to create the Better Auth and application tables. Run `npm
 
 ## Invitations and recovery
 
-The approval link can be redeemed once within 30 days. Members can open any earlier approval email and request a fresh link for the same approved address, including after using the link or after it expires. Merely opening the page never sends mail or claims the link. Repeating a public membership request never sends mail. Revoking membership invalidates its links and removes sessions and passkeys.
+The approval link can be redeemed once within 30 days. Members can open any earlier approval email and request a fresh link for the same approved address, including after using the link or after it expires. Merely opening the page never sends mail or claims the link. Repeating a public membership request never sends mail. Members can set a replacement password through a fresh private link. Saving it signs out earlier sessions. The public sign-in and password-help screens send no mail. Revoking membership invalidates its links and removes sessions, passwords, and passkeys.
 
 Each database permits three invitation attempts per member per rolling day, at least a minute apart, and 80 total per rolling 31 days. Unconfirmed deliveries count toward those limits. Admins see the latest delivery status and can retry delivery from the member list. Postmark usage from other environments sharing a server is separate from the application's per-database counter.
 
-On a fresh installation, submit the public form for the address configured in `CLUB_ADMIN_EMAIL`, then run `npm run admin:invite` in the trusted server environment. This sends a setup link to that address. The same command restores access for an existing administrator who has lost their session, passkey, and approval email. For members who signed in before passkeys were added, use Account while signed in or send a setup invitation from the admin member list. Each site origin has its own passkeys.
+On a fresh installation, submit the public form for the address configured in `CLUB_ADMIN_EMAIL`, then run `npm run admin:invite` in the trusted server environment. This sends a setup link to that address. The same command restores access for an existing administrator who has lost their sign-in methods and approval email. For members who signed in before passwords were added, use Account while signed in or send a setup invitation from the admin member list. Each site origin has its own passkeys.
 
 ## Prayer lists
 

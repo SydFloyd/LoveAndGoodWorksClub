@@ -1,15 +1,14 @@
 import Link from "next/link";
-import { requireMember } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { getSignInMethods, requireMember } from "@/lib/auth";
 
 export default async function MembersLayout({ children }: { children: React.ReactNode }) {
   const member = await requireMember();
-  const [key] = await sql`select id from passkey where "userId" = ${member.id} limit 1`;
+  const methods = await getSignInMethods(member.id);
   return (
     <>
-      {!key && (
+      {!methods.has_password && !methods.has_passkey && (
         <aside className="card setup-reminder">
-          Set up a passkey for your next visit. <Link href="/account">Set up my sign-in</Link>
+          Choose a password for your next visit. <Link href="/account">Set up my password</Link>
         </aside>
       )}
       {children}

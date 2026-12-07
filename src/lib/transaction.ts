@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 
 // postgres.js 3.4.8 types omit the SQL tag call signature from transaction clients.
-type TransactionTag = <T extends readonly (object | undefined)[] = postgres.Row[]>(
+export type TransactionTag = <T extends readonly (object | undefined)[] = postgres.Row[]>(
   template: TemplateStringsArray,
   ...parameters: readonly postgres.ParameterOrFragment<never>[]
 ) => postgres.PendingQuery<T>;

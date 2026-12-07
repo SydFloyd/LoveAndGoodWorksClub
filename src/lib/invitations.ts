@@ -1,3 +1,4 @@
+import { saveMemberPassword } from "./member-password.ts";
 import { inTransaction } from "./transaction.ts";
 import { createHash, randomBytes } from "node:crypto";
 import type postgres from "postgres";
@@ -72,7 +73,7 @@ export async function sendInvitation(sql: Database, request: InvitationRequest):
         To: reservation.email,
         ReplyTo: POSTMARK_REPLY_TO || undefined,
         Subject: "Your Love & Good Works Club membership is approved",
-        TextBody: `Your membership is approved. Open your private link to sign in and set up a passkey:\n\n${url.href}\n\nThis sign-in link works once within 30 days. Keep this email. If the link has expired or you need to recover access, open it again to request a fresh link. Your membership stays approved. Please keep this link private.`,
+        TextBody: `Your membership is approved. Open your private link to choose a password and sign in:\n\n${url.href}\n\nThis sign-in link works once within 30 days. Keep this email. If the link has expired or you forget your password, open it again to request a fresh link. Your membership stays approved. Please keep this link private.`,
         MessageStream: "outbound",
         TrackLinks: "None",
         TrackOpens: false,
@@ -87,7 +88,16 @@ export async function sendInvitation(sql: Database, request: InvitationRequest):
   return delivered ? "sent" : "failed";
 }
 
-export async function redeemInvitation(sql: Database, token: string) {
+export async function inspectInvitation(sql: Database, token: string) {
+  const [ticket] = await sql<{ active: boolean; email: string; has_password: boolean }[]>`
+    select i.used_at is null and i.issued_at + interval '30 days' > now() as active, u.email,
+      exists(select from account a where a."userId" = m.user_id and a."providerId" = 'credential' and a.password is not null) as has_password
+    from membership_invitations i join members m on i.user_id = m.user_id join "user" u on u.id = m.user_id
+    where i.digest = ${tokenDigest(token)} and i.revoked_at is null and m.status = 'approved'`;
+  return ticket;
+}
+
+export async function redeemInvitation(sql: Database, token: string, newPassword?: string) {
   if (!validInvitation(token)) return { status: "unavailable" } as const;
   const digest = tokenDigest(token);
   return inTransaction(sql, async (tx) => {
@@ -100,6 +110,8 @@ export async function redeemInvitation(sql: Database, token: string) {
       from membership_invitations where digest = ${digest} and revoked_at is null`;
     if (!ticket) return { status: "unavailable" } as const;
     if (!ticket.active) return { status: "renew" } as const;
+    if (newPassword !== undefined)
+      await saveMemberPassword(tx, member.user_id, newPassword, "invitation");
     await tx`update membership_invitations set used_at = now() where user_id = ${member.user_id} and used_at is null and revoked_at is null`;
     await tx`update "user" set "emailVerified" = true, "updatedAt" = now() where id = ${member.user_id}`;
     return { status: "accepted", userId: member.user_id } as const;

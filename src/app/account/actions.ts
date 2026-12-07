@@ -1,5 +1,8 @@
 "use server";
 
+import { isAPIError } from "better-auth/api";
+import { saveMemberPassword } from "@/lib/member-password";
+import { maxPasswordLength, passwordHint, validNewPassword } from "@/lib/password-policy";
 import { inTransaction } from "@/lib/transaction";
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
@@ -7,7 +10,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { identity, requireMember } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { sendInvitation, validInvitation, type Delivery } from "@/lib/invitations";
+import {
+  inspectInvitation,
+  sendInvitation,
+  validInvitation,
+  type Delivery,
+} from "@/lib/invitations";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { hashIdentifier } from "@/lib/request";
 
@@ -62,25 +70,102 @@ const deliveryMessages: Record<Delivery, string> = {
   already: "Your membership is already approved.",
 };
 
-export type InvitationState = { canRenew: boolean; message: string };
+export type InvitationState = {
+  step: "open" | "password" | "renew";
+  message: string;
+  email?: string;
+  hasPassword?: boolean;
+};
+
+const unavailable: InvitationState = { step: "open", message: deliveryMessages.unavailable };
+const expired: InvitationState = {
+  step: "renew",
+  message: "This link has expired or has already been used. Your membership is still approved.",
+};
+
 export async function useInvitation(_: InvitationState, form: FormData): Promise<InvitationState> {
   const token = form.get("token");
-  if (!validInvitation(token)) return { canRenew: false, message: deliveryMessages.unavailable };
-  if (form.get("intent") === "renew") {
+  if (!validInvitation(token)) return unavailable;
+  const intent = form.get("intent");
+  if (intent === "renew") {
     const result = await sendInvitation(sql, { kind: "renew", token });
-    return { canRenew: result !== "unavailable", message: deliveryMessages[result] };
+    return result === "unavailable"
+      ? unavailable
+      : { step: "renew", message: deliveryMessages[result] };
   }
+  const ticket = await inspectInvitation(sql, token);
+  if (!ticket) return unavailable;
+  if (!ticket.active) return expired;
+  const setup: InvitationState = {
+    step: "password",
+    message: "",
+    email: ticket.email,
+    hasPassword: ticket.has_password,
+  };
+  if (intent !== "save" && intent !== "skip") return setup;
+  const newPassword = intent === "save" ? form.get("newPassword") : undefined;
+  if (newPassword !== undefined && !validNewPassword(newPassword))
+    return { ...setup, message: passwordHint };
   const result = await identity().api.acceptClubInvitation({
     headers: await headers(),
-    body: { token },
+    body: { token, newPassword },
   });
-  if (result.status === "accepted") redirect("/account");
-  if (result.status === "renew")
-    return {
-      canRenew: true,
-      message: "This link has expired or has already been used. Your membership is still approved.",
-    };
-  return { canRenew: false, message: deliveryMessages.unavailable };
+  if (result.status === "accepted")
+    redirect(intent === "save" ? "/prayer?password=saved" : "/account");
+  return result.status === "renew" ? expired : unavailable;
+}
+
+export async function signInWithPassword(_: { email: string; message: string }, form: FormData) {
+  const input = form.get("email");
+  const email = typeof input === "string" ? input.trim().toLowerCase() : "";
+  const password = form.get("password");
+  const invalid = { email, message: "We couldn’t sign you in. Check your email and password." };
+  if (
+    !z.email().max(254).safeParse(email).success ||
+    typeof password !== "string" ||
+    !password ||
+    password.length > maxPasswordLength
+  )
+    return invalid;
+  const h = await headers();
+  const ip = h.get("x-vercel-forwarded-for") ?? h.get("x-forwarded-for") ?? "local";
+  const limits = await Promise.all([
+    enforceRateLimit({
+      action: "password-signin-ip",
+      identifier: hashIdentifier(ip),
+      limit: 60,
+      windowSeconds: 900,
+    }),
+    enforceRateLimit({
+      action: "password-signin-email",
+      identifier: hashIdentifier(email),
+      limit: 12,
+      windowSeconds: 900,
+    }),
+  ]);
+  if (limits.some((limit) => !limit.allowed))
+    return { email, message: "Too many sign-in attempts. Please try again in 15 minutes." };
+  try {
+    await identity().api.signInEmail({ headers: h, body: { email, password } });
+  } catch (err) {
+    if (isAPIError(err) && err.statusCode < 500) return invalid;
+    return { email, message: "Sign-in is temporarily unavailable. Please try again shortly." };
+  }
+  redirect("/prayer");
+}
+
+export async function setInitialPassword(_: string, form: FormData) {
+  const member = await requireMember();
+  const password = form.get("newPassword");
+  if (!validNewPassword(password)) return passwordHint;
+  const saved = await inTransaction(sql, async (tx) => {
+    const [approved] =
+      await tx`select from members where user_id = ${member.id} and status = 'approved' for update`;
+    return approved && (await saveMemberPassword(tx, member.id, password, "initial"));
+  });
+  if (!saved)
+    return "We couldn’t set a first password. Open your private approval email to reset it.";
+  redirect("/prayer?password=saved");
 }
 
 export async function sendMySetupLink() {
