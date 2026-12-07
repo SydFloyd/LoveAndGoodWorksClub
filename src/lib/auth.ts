@@ -32,6 +32,7 @@ function configureAuth() {
             headers: { "Content-Type": "application/json", "X-Postmark-Server-Token": token },
             body: JSON.stringify({
               From: sender,
+              ReplyTo: process.env.POSTMARK_REPLY_TO?.trim() || undefined,
               To: email,
               Subject: "Your Love & Good Works Club sign-in code",
               TextBody: `Your club sign-in code is ${otp}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,

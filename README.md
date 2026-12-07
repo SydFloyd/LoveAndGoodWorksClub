@@ -8,7 +8,7 @@ Use Node 22 or newer. Run `npm ci`, copy `.env.example` to `.env.local`, and con
 
 - Set `DATABASE_URL` to the club PostgreSQL database. Use a direct connection for schema changes.
 - Set `BETTER_AUTH_URL` to the site origin, `BETTER_AUTH_SECRET` to a unique random secret of at least 32 characters, and `CLUB_ADMIN_EMAIL` to the intended initial administrator.
-- Set `POSTMARK_FROM` to an approved sender and `POSTMARK_SERVER_TOKEN` to the transactional server token. Sign-in codes expire after ten minutes.
+- Set `POSTMARK_FROM` to an approved sender and `POSTMARK_SERVER_TOKEN` to the transactional server token. Set `POSTMARK_REPLY_TO` to the monitored inbox that should receive replies. Direct mail to the sender address requires inbound mail routing for the domain. Sign-in codes expire after ten minutes.
 - The calendar uses the existing Google Calendar settings. Sharing permissions on Google Calendar itself are managed in Google Calendar.
 
 Run `npm run db:init` to create the Better Auth and application tables. Run `npm run db:seed` to populate sample resources if needed. Start with `npm run dev`. Use `npm run lint` and `npm run build` before deployment.
