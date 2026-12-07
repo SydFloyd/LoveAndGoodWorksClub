@@ -24,7 +24,7 @@ export function AppChrome({
         ["/resources", "Resources"],
       ]
     : [];
-  if (signedIn && !approved && path !== "/account") items.push(["/account", "Membership status"]);
+  const showMembershipStatus = signedIn && !approved && path !== "/account";
   if (admin) items.push(["/admin", "Admin"]);
   return (
     <>
@@ -37,8 +37,9 @@ export function AppChrome({
             <Image src="/lgwc-tree.png" alt="" width={48} height={48} />
             <span className="brand-title">Love &amp; Good Works</span>
           </Link>
-          {items.length > 0 && (
+          {(items.length > 0 || showMembershipStatus) && (
             <nav aria-label="Member pages">
+              {showMembershipStatus && <a href="/account">Membership status</a>}
               {items.map(([url, label]) => (
                 <Link key={url} href={url} aria-current={path.startsWith(url) ? "page" : undefined}>
                   {label}

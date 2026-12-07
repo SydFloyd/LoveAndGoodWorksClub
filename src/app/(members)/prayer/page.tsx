@@ -25,7 +25,7 @@ export default async function PrayerPage({
 }: {
   searchParams: Promise<{ list?: string; error?: string; posted?: string }>;
 }) {
-  await requireMember();
+  const account = await requireMember();
   const params = await searchParams;
   if (params.list !== undefined && !dateField.safeParse(params.list).success) notFound();
   const list = await getPrayerList(params.list);
@@ -47,6 +47,11 @@ export default async function PrayerPage({
           <Link className="button-outline" href="/prayer/history">
             View history
           </Link>
+          {account.profile.is_admin && (
+            <Link className="button-outline" href="/admin/lists">
+              Publish a prayer list
+            </Link>
+          )}
         </div>
       </div>
       {!list ? (

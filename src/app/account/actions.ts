@@ -1,5 +1,6 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -100,6 +101,7 @@ export async function completeProfile(_: string, form: FormData) {
     values (${account.id}, ${first}, ${last}, ${birthday || null}, ${admin ? "approved" : "pending"}, ${admin})
     on conflict (user_id) do nothing
   `;
+  refresh();
   redirect("/account");
 }
 
