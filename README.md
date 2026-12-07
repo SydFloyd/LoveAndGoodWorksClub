@@ -1,17 +1,25 @@
 # Love & Good Works Club
 
-The public home features the club graphic and Hebrews 10:24–25. Members sign in with a one-time email code, provide their first and last names and optional birthday, and wait for administrator approval. Approved members can access prayer lists, the calendar, and resources. The account at `CLUB_ADMIN_EMAIL` becomes the first administrator after verifying its email and completing its profile.
+The public home features the club graphic and Hebrews 10:24–25. Visitors submit one membership request with their name, email, and optional birthday. An administrator reviews the queue at `/admin`. Approval sends the first email. Opening the private link verifies the address, signs the member in, and offers passkey setup. Returning members sign in with their device unlock. Existing signed-in members can enroll under Account.
 
 ## Local setup
 
-Use Node 22 or newer. Run `npm ci`, copy `.env.example` to `.env.local`, and configure the database and identity settings for this environment. Use an isolated database branch for development.
+Use Node 22.18 or newer. Run `npm ci`, copy `.env.example` to `.env.local`, and configure the database and identity settings for this environment. Use an isolated database branch for development.
 
 - Set `DATABASE_URL` to the club PostgreSQL database. Use a direct connection for schema changes.
 - Set `BETTER_AUTH_URL` to the site origin, `BETTER_AUTH_SECRET` to a unique random secret of at least 32 characters, and `CLUB_ADMIN_EMAIL` to the intended initial administrator.
-- Set `POSTMARK_FROM` to an approved sender and `POSTMARK_SERVER_TOKEN` to the transactional server token. Set `POSTMARK_REPLY_TO` to the monitored inbox that should receive replies. Direct mail to the sender address requires inbound mail routing for the domain. Sign-in codes expire after ten minutes.
+- Set `POSTMARK_FROM` to an approved sender and `POSTMARK_SERVER_TOKEN` to the transactional server token. Set `POSTMARK_REPLY_TO` to the monitored inbox that should receive replies. Direct mail to the sender address requires inbound mail routing for the domain.
 - The calendar uses the existing Google Calendar settings. Sharing permissions on Google Calendar itself are managed in Google Calendar.
 
 Run `npm run db:init` to create the Better Auth and application tables. Run `npm run db:seed` to populate sample resources if needed. Start with `npm run dev`. Use `npm run lint` and `npm run build` before deployment.
+
+## Invitations and recovery
+
+The approval link can be redeemed once within 30 days. Members can open any earlier approval email and request a fresh link for the same approved address, including after using the link or after it expires. Merely opening the page never sends mail or claims the link. Repeating a public membership request never sends mail. Revoking membership invalidates its links and removes sessions and passkeys.
+
+Each database permits three invitation attempts per member per rolling day, at least a minute apart, and 80 total per rolling 31 days. Unconfirmed deliveries count toward those limits. Admins see the latest delivery status and can retry delivery from the member list. Postmark usage from other environments sharing a server is separate from the application's per-database counter.
+
+On a fresh installation, submit the public form for the address configured in `CLUB_ADMIN_EMAIL`, then run `npm run admin:invite` in the trusted server environment. This sends a setup link to that address. The same command restores access for an existing administrator who has lost their session, passkey, and approval email. For members who signed in before passkeys were added, use Account while signed in or send a setup invitation from the admin member list. Each site origin has its own passkeys.
 
 ## Prayer lists
 

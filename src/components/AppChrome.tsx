@@ -26,6 +26,7 @@ export function AppChrome({
     : [];
   const showMembershipStatus = signedIn && !approved && path !== "/account";
   if (admin) items.push(["/admin", "Admin"]);
+  if (approved) items.push(["/account", "Account"]);
   return (
     <>
       <a className="skip-link" href="#main">

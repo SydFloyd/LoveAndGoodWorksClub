@@ -96,3 +96,14 @@ create table if not exists list_prayers (
   posted_at timestamptz not null default now()
 );
 create index if not exists list_prayers_date_idx on list_prayers(published_on, posted_at);
+
+create table if not exists membership_invitations (
+  digest text primary key,
+  user_id text not null references members(user_id) on delete cascade,
+  issued_at timestamptz not null default now(),
+  used_at timestamptz,
+  revoked_at timestamptz,
+  delivery text not null default 'reserved' check (delivery in ('reserved','sent','unconfirmed'))
+);
+create index if not exists invitations_issued_idx on membership_invitations(issued_at);
+create index if not exists invitations_member_idx on membership_invitations(user_id, issued_at desc);

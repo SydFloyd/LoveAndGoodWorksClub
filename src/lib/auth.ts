@@ -1,7 +1,10 @@
 import { betterAuth } from "better-auth";
-import { getSessionCookie } from "better-auth/cookies";
+import { createAuthEndpoint } from "better-auth/api";
+import { passkey } from "@better-auth/passkey";
+import { z } from "zod";
+import { getSessionCookie, setSessionCookie } from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
-import { emailOTP } from "better-auth/plugins";
+import { redeemInvitation } from "@/lib/invitations";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { Pool } from "pg";
@@ -19,30 +22,34 @@ function configureAuth() {
     secret: BETTER_AUTH_SECRET,
     database: new Pool({ connectionString: DATABASE_URL, max: 3 }),
     plugins: [
-      emailOTP({
-        expiresIn: 600,
-        allowedAttempts: 5,
-        storeOTP: "hashed",
-        async sendVerificationOTP({ email, otp }) {
-          const token = process.env.POSTMARK_SERVER_TOKEN;
-          const sender = process.env.POSTMARK_FROM;
-          if (!token || !sender) throw new Error("Postmark is not configured.");
-          const result = await fetch("https://api.postmarkapp.com/email", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Postmark-Server-Token": token },
-            body: JSON.stringify({
-              From: sender,
-              ReplyTo: process.env.POSTMARK_REPLY_TO?.trim() || undefined,
-              To: email,
-              Subject: "Your Love & Good Works Club sign-in code",
-              TextBody: `Your club sign-in code is ${otp}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,
-              MessageStream: "outbound",
-            }),
-            signal: AbortSignal.timeout(12000),
-          });
-          if (!result.ok) throw new Error("Postmark could not deliver the sign-in code.");
-        },
+      passkey({
+        rpID: new URL(BETTER_AUTH_URL).hostname,
+        rpName: "Love & Good Works Club",
+        origin: new URL(BETTER_AUTH_URL).origin,
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
       }),
+      {
+        id: "membership-invitation",
+        endpoints: {
+          acceptClubInvitation: createAuthEndpoint(
+            "/club-invitation/accept",
+            {
+              method: "POST",
+              body: z.object({ token: z.string().max(64) }),
+            },
+            async (ctx) => {
+              const result = await redeemInvitation(sql, ctx.body.token);
+              if (result.status !== "accepted") return ctx.json({ status: result.status });
+              const user = await ctx.context.internalAdapter.findUserById(result.userId);
+              if (!user?.emailVerified) throw ctx.error("UNAUTHORIZED");
+              const session = await ctx.context.internalAdapter.createSession(user.id);
+              if (!session) throw ctx.error("INTERNAL_SERVER_ERROR");
+              await setSessionCookie(ctx, { user, session });
+              return ctx.json({ status: "accepted" as const });
+            },
+          ),
+        },
+      },
       nextCookies(),
     ],
   });

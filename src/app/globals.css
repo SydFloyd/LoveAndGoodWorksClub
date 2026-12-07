@@ -559,3 +559,6 @@ td {
   .club-header nav { order: 3; width: 100%; gap: .85rem; }
   .action-row > a, .action-row > button { min-height: 44px; }
 }
+
+.setup-reminder { margin-bottom: 1rem; }
+.account-panel details form { margin-top: .75rem; }

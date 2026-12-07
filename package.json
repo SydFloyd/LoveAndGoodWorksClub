@@ -9,9 +9,11 @@
     "lint": "eslint",
     "db:init": "node scripts/db-init.mjs",
     "db:seed": "node scripts/db-seed.mjs",
+    "admin:invite": "node --experimental-strip-types scripts/bootstrap-admin.mjs",
     "db:setup": "npm run db:init && npm run db:seed"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.29",
     "better-auth": "^1.7.29",
     "next": "16.5.0",
     "pdfjs-dist": "^6.5.438",

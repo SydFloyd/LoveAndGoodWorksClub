@@ -1,108 +1,91 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { inTransaction } from "@/lib/transaction";
+import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { currentAccount, identity } from "@/lib/auth";
+import { identity, requireMember } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { sendInvitation, validInvitation, type Delivery } from "@/lib/invitations";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { hashIdentifier } from "@/lib/request";
 
-export type EntryState = { email: string; sent: boolean; message: string };
+const name = z.string().trim().min(1).max(80);
+const application = z.object({
+  first: name,
+  last: name,
+  email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
+  birthday: z.union([z.literal(""), z.iso.date()]),
+});
 
-export async function enterAccount(previous: EntryState, form: FormData): Promise<EntryState> {
-  const email = z
-    .email()
-    .max(254)
-    .safeParse(
-      String(form.get("email") ?? "")
-        .trim()
-        .toLowerCase(),
-    );
-  if (!email.success) return { email: "", sent: false, message: "Enter a valid email address." };
-  const address = email.data;
-  const requestHeaders = await headers();
-  const verify = form.get("intent") === "verify";
-  const code = String(form.get("code") ?? "").trim();
-  if (verify && !/^\d{6}$/.test(code))
-    return { email: address, sent: true, message: "Enter the six-digit code." };
-  const ip =
-    requestHeaders.get("x-vercel-forwarded-for") ??
-    requestHeaders.get("x-forwarded-for") ??
-    "local";
-  try {
-    const limits = await Promise.all([
-      enforceRateLimit({
-        action: verify ? "verify-email" : "send-code",
-        identifier: hashIdentifier(address),
-        limit: verify ? 12 : 5,
-        windowSeconds: 900,
-      }),
-      enforceRateLimit({
-        action: verify ? "verify-ip" : "send-ip",
-        identifier: hashIdentifier(ip),
-        limit: verify ? 60 : 20,
-        windowSeconds: 900,
-      }),
-    ]);
-    if (limits.some((limit) => !limit.allowed)) {
-      return {
-        email: address,
-        sent: previous.sent,
-        message: "Too many attempts. Please try again in 15 minutes.",
-      };
-    }
-    if (!verify) {
-      await identity().api.sendVerificationOTP({
-        body: { email: address, type: "sign-in" },
-        headers: requestHeaders,
-      });
-      return {
-        email: address,
-        sent: true,
-        message: "A new code is on its way. It expires in 10 minutes.",
-      };
-    }
-    await identity().api.signInEmailOTP({
-      body: { email: address, otp: code },
-      headers: requestHeaders,
-    });
-  } catch {
+export async function requestMembership(_: { done: boolean; message: string }, form: FormData) {
+  const parsed = application.safeParse(Object.fromEntries(form));
+  if (!parsed.success || parsed.data.birthday > new Date().toISOString().slice(0, 10)) {
     return {
-      email: address,
-      sent: verify || previous.sent,
-      message: verify
-        ? "We couldn’t confirm that code. Try again or request a new one."
-        : "We couldn’t send the email. Please try again later or contact a club administrator.",
+      done: false,
+      message: "Check your name, email address, and birthday if you included one.",
     };
   }
-  redirect("/account");
+  const { first, last, email, birthday } = parsed.data;
+  const h = await headers();
+  const ip = h.get("x-vercel-forwarded-for") ?? h.get("x-forwarded-for") ?? "local";
+  const limit = await enforceRateLimit({
+    action: "membership-request",
+    identifier: hashIdentifier(ip),
+    limit: 15,
+    windowSeconds: 3600,
+  });
+  if (!limit.allowed)
+    return { done: false, message: "Too many requests. Please try again in an hour." };
+  await inTransaction(sql, async (tx) => {
+    await tx`insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+      values (${randomUUID()}, ${first + " " + last}, ${email}, false, now(), now()) on conflict (email) do nothing`;
+    await tx`insert into members (user_id, first_name, last_name, birthday)
+      select id, ${first}, ${last}, ${birthday || null} from "user" where email = ${email}
+      on conflict (user_id) do nothing`;
+  });
+  return {
+    done: true,
+    message:
+      "An administrator reviews new requests. When yours is approved, look for an invitation in your email.",
+  };
 }
 
-export async function completeProfile(_: string, form: FormData) {
-  const account = await currentAccount();
-  if (!account) redirect("/account");
-  const name = z.string().trim().min(1).max(80);
-  const parsed = z
-    .object({
-      first: name,
-      last: name,
-      birthday: z.union([z.literal(""), z.iso.date()]),
-    })
-    .safeParse(Object.fromEntries(form));
-  if (!parsed.success || parsed.data.birthday > new Date().toISOString().slice(0, 10)) {
-    return "Enter your first and last name, and check the birthday if you included one.";
+const deliveryMessages: Record<Delivery, string> = {
+  sent: "Check your inbox for a fresh sign-in link.",
+  recent: "A link was requested recently. Check your inbox or try again in a minute.",
+  "member-limit": "You’ve reached today’s email limit. Try again tomorrow.",
+  "club-limit": "The club’s email allowance is in use. Try again later or contact the club.",
+  failed: "We couldn’t confirm delivery. Check your inbox, then try again in a minute if needed.",
+  unavailable: "This invitation is unavailable. Contact the club for help.",
+  already: "Your membership is already approved.",
+};
+
+export type InvitationState = { canRenew: boolean; message: string };
+export async function useInvitation(_: InvitationState, form: FormData): Promise<InvitationState> {
+  const token = form.get("token");
+  if (!validInvitation(token)) return { canRenew: false, message: deliveryMessages.unavailable };
+  if (form.get("intent") === "renew") {
+    const result = await sendInvitation(sql, { kind: "renew", token });
+    return { canRenew: result !== "unavailable", message: deliveryMessages[result] };
   }
-  const { first, last, birthday } = parsed.data;
-  const admin = account.email.toLowerCase() === process.env.CLUB_ADMIN_EMAIL?.trim().toLowerCase();
-  await sql`
-    insert into members (user_id, first_name, last_name, birthday, status, is_admin)
-    values (${account.id}, ${first}, ${last}, ${birthday || null}, ${admin ? "approved" : "pending"}, ${admin})
-    on conflict (user_id) do nothing
-  `;
-  refresh();
-  redirect("/account");
+  const result = await identity().api.acceptClubInvitation({
+    headers: await headers(),
+    body: { token },
+  });
+  if (result.status === "accepted") redirect("/account");
+  if (result.status === "renew")
+    return {
+      canRenew: true,
+      message: "This link has expired or has already been used. Your membership is still approved.",
+    };
+  return { canRenew: false, message: deliveryMessages.unavailable };
+}
+
+export async function sendMySetupLink() {
+  const account = await requireMember();
+  return deliveryMessages[await sendInvitation(sql, { kind: "send", memberId: account.id })];
 }
 
 export async function signOut() {
