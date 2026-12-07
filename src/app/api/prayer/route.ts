@@ -1,10 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { currentAccount } from "@/lib/auth";
 import { createPrayerRequest } from "@/lib/data";
 import { hashIdentifier, getClientIp } from "@/lib/request";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { prayerRequestSchema } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
+  const account = await currentAccount();
+  if (account?.profile?.status !== "approved") {
+    return NextResponse.json({ error: "Approved membership required." }, { status: account ? 403 : 401 });
+  }
+  if (!request.headers.get("content-type")?.startsWith("application/json")) {
+    return NextResponse.json({ error: "JSON required." }, { status: 415 });
+  }
   const body = await request.json().catch(() => ({}));
   const parsed = prayerRequestSchema.safeParse(body);
 

@@ -13,7 +13,8 @@ export function PrayerForm() {
     setSubmitState("submitting");
     setMessage("");
 
-    const form = new FormData(event.currentTarget);
+    const element = event.currentTarget;
+    const form = new FormData(element);
     const payload = {
       requesterName: form.get("requesterName"),
       requesterEmail: form.get("requesterEmail"),
@@ -26,7 +27,12 @@ export function PrayerForm() {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
-    });
+    }).catch(() => null);
+    if (!response) {
+      setMessage("Could not send your request. Please try again.");
+      setSubmitState("error");
+      return;
+    }
 
     const body = await response.json().catch(() => ({}));
 
@@ -38,7 +44,7 @@ export function PrayerForm() {
 
     setSubmitState("success");
     setMessage(body?.message || "Prayer request received.");
-    event.currentTarget.reset();
+    element.reset();
   }
 
   return (
@@ -70,7 +76,7 @@ export function PrayerForm() {
       </button>
 
       {message ? (
-        <p className={submitState === "error" ? "status error" : "status success"}>{message}</p>
+        <p role="status" className={submitState === "error" ? "status error" : "status success"}>{message}</p>
       ) : null}
     </form>
   );

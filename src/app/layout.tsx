@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { Lora, Source_Sans_3 } from "next/font/google";
 import "./globals.css";
 import { AppChrome } from "@/components/AppChrome";
-import { getAccessRoleFromCookieValue, SITE_AUTH_COOKIE } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 
 const headingFont = Lora({
   variable: "--font-heading",
@@ -39,13 +38,13 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const cookieStore = await cookies();
-  const accessRole = getAccessRoleFromCookieValue(cookieStore.get(SITE_AUTH_COOKIE)?.value);
+  const account = await currentAccount();
+  const approved = account?.profile?.status === "approved";
 
   return (
     <html lang="en">
       <body className={`${headingFont.variable} ${bodyFont.variable}`}>
-        <AppChrome accessRole={accessRole}>{children}</AppChrome>
+        <AppChrome signedIn={!!account} approved={approved} admin={approved && account.profile.is_admin}>{children}</AppChrome>
       </body>
     </html>
   );
