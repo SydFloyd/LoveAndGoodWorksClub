@@ -1,64 +1,83 @@
-import type { NextRequest } from "next/server";
+import { betterAuth } from "better-auth";
+import { getSessionCookie } from "better-auth/cookies";
+import { nextCookies } from "better-auth/next-js";
+import { emailOTP } from "better-auth/plugins";
+import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { Pool } from "pg";
+import { cache } from "react";
+import { sql } from "@/lib/db";
 
-export const SITE_AUTH_COOKIE = "lgwc_access";
-export type SiteAccessRole = "user" | "admin";
-
-export function getUserPassword() {
-  const password = process.env.SITE_PASSWORD_USER || process.env.SITE_PASSWORD;
-  if (!password) {
-    throw new Error("SITE_PASSWORD (or SITE_PASSWORD_USER) is not configured.");
+function configureAuth() {
+  const { BETTER_AUTH_SECRET, BETTER_AUTH_URL, DATABASE_URL } = process.env;
+  if (!BETTER_AUTH_SECRET || !BETTER_AUTH_URL || !DATABASE_URL) {
+    throw new Error("Configure the club identity settings before enabling sign-in.");
   }
-  return password;
+  return betterAuth({
+    appName: "Love & Good Works Club",
+    baseURL: BETTER_AUTH_URL,
+    secret: BETTER_AUTH_SECRET,
+    database: new Pool({ connectionString: DATABASE_URL, max: 3 }),
+    plugins: [
+      emailOTP({
+        expiresIn: 600,
+        allowedAttempts: 5,
+        storeOTP: "hashed",
+        async sendVerificationOTP({ email, otp }) {
+          const token = process.env.POSTMARK_SERVER_TOKEN;
+          const sender = process.env.POSTMARK_FROM;
+          if (!token || !sender) throw new Error("Postmark is not configured.");
+          const result = await fetch("https://api.postmarkapp.com/email", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Postmark-Server-Token": token },
+            body: JSON.stringify({
+              From: sender,
+              To: email,
+              Subject: "Your Love & Good Works Club sign-in code",
+              TextBody: `Your club sign-in code is ${otp}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,
+              MessageStream: "outbound",
+            }),
+            signal: AbortSignal.timeout(12000),
+          });
+          if (!result.ok) throw new Error("Postmark could not deliver the sign-in code.");
+        },
+      }),
+      nextCookies(),
+    ],
+  });
 }
 
-export function getAdminPassword() {
-  return process.env.SITE_PASSWORD_ADMIN || process.env.ADMIN_PASSWORD || getUserPassword();
+let instance: ReturnType<typeof configureAuth> | undefined;
+export function identity() {
+  return (instance ??= configureAuth());
 }
 
-export function getUserAccessToken() {
-  return process.env.SITE_ACCESS_TOKEN_USER || process.env.SITE_ACCESS_TOKEN || getUserPassword();
+type Profile = {
+  first_name: string;
+  last_name: string;
+  status: "pending" | "approved" | "declined";
+  is_admin: boolean;
+};
+
+export const currentAccount = cache(async () => {
+  const requestHeaders = await headers();
+  if (!getSessionCookie(requestHeaders)) return null;
+  const session = await identity().api.getSession({ headers: requestHeaders });
+  if (!session?.user.emailVerified) return null;
+  const [profile] = await sql<Profile[]>`
+    select first_name, last_name, status, is_admin from members where user_id = ${session.user.id}
+  `;
+  return { id: session.user.id, email: session.user.email, profile };
+});
+
+export async function requireMember() {
+  const account = await currentAccount();
+  if (account?.profile?.status !== "approved") redirect("/account");
+  return account;
 }
 
-export function getAdminAccessToken() {
-  return process.env.SITE_ACCESS_TOKEN_ADMIN || getAdminPassword();
-}
-
-export function buildAuthCookieValue(role: SiteAccessRole) {
-  const token = role === "admin" ? getAdminAccessToken() : getUserAccessToken();
-  return `${role}:${token}`;
-}
-
-export function resolveRoleForPassword(password: string): SiteAccessRole | null {
-  if (password === getAdminPassword()) {
-    return "admin";
-  }
-  if (password === getUserPassword()) {
-    return "user";
-  }
-  return null;
-}
-
-export function getAccessRoleFromCookieValue(cookieValue?: string): SiteAccessRole | null {
-  if (!cookieValue) {
-    return null;
-  }
-
-  if (cookieValue === buildAuthCookieValue("admin") || cookieValue === getAdminAccessToken()) {
-    return "admin";
-  }
-
-  if (cookieValue === buildAuthCookieValue("user") || cookieValue === getUserAccessToken()) {
-    return "user";
-  }
-
-  return null;
-}
-
-export function getRequestAccessRole(request: NextRequest) {
-  const cookieToken = request.cookies.get(SITE_AUTH_COOKIE)?.value;
-  return getAccessRoleFromCookieValue(cookieToken);
-}
-
-export function isAuthorizedRequest(request: NextRequest) {
-  return getRequestAccessRole(request) !== null;
+export async function requireAdmin() {
+  const account = await requireMember();
+  if (!account.profile.is_admin) notFound();
+  return account;
 }

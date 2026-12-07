@@ -1,81 +1,33 @@
-# Love & Good Works Club Website
+# Love & Good Works Club
 
-Next.js 16 website for `loveandgoodworks.org` with:
+The public home features the club graphic and Hebrews 10:24–25. Members sign in with a one-time email code, provide their first and last names and optional birthday, and wait for administrator approval. Approved members can access prayer lists, the calendar, and resources. The account at `CLUB_ADMIN_EMAIL` becomes the first administrator after verifying its email and completing its profile.
 
-- Password-protected global gate
-- Home, Calendar, Studies, Prayer, and Resources pages
-- Admin surfaces for content/studies/prayer review
-- PostgreSQL (Neon) storage
-- Google Calendar sync
-- Prayer and login rate limiting
-- Study verse-link popup lookups
+## Local setup
 
-## Stack
+Use Node 22 or newer. Run `npm ci`, copy `.env.example` to `.env.local`, and configure the database and identity settings for this environment. Use an isolated database branch for development.
 
-- Next.js (App Router)
-- React + TypeScript
-- PostgreSQL via `postgres` client
-- Vercel deployment compatible
+- Set `DATABASE_URL` to the club PostgreSQL database. Use a direct connection for schema changes.
+- Set `BETTER_AUTH_URL` to the site origin, `BETTER_AUTH_SECRET` to a unique random secret of at least 32 characters, and `CLUB_ADMIN_EMAIL` to the intended initial administrator.
+- Set `POSTMARK_FROM` to an approved sender and `POSTMARK_SERVER_TOKEN` to the transactional server token. Sign-in codes expire after ten minutes.
+- The calendar uses the existing Google Calendar settings. Sharing permissions on Google Calendar itself are managed in Google Calendar.
 
-## Environment
+Run `npm run db:init` to create the Better Auth and application tables. Run `npm run db:seed` to populate sample resources if needed. Start with `npm run dev`. Use `npm run lint` and `npm run build` before deployment.
 
-Copy `.env.example` to `.env.local` and set:
+## Prayer lists
 
-- `DATABASE_URL`
-- `SITE_PASSWORD` (common user password)
-- `SITE_PASSWORD_ADMIN` (admin password; use a stronger separate value)
-- `SITE_ACCESS_TOKEN_USER` (optional)
-- `SITE_ACCESS_TOKEN_ADMIN` (optional)
-- `NEXT_PUBLIC_SITE_URL` (for absolute subscription links)
-- `GOOGLE_CALENDAR_ID`
-- `GOOGLE_CALENDAR_API_KEY`
-- `GOOGLE_CALENDAR_EMBED_URL` (optional)
-- `GOOGLE_CALENDAR_TIMEZONE` (optional)
+Administrators can publish a dated PDF at `/admin/lists`. The upload form extracts reading text for the administrator to review. Scanned PDFs can be published with optional pasted text. The prayer page opens the newest dated list and provides a history, original PDF download, and print option. Member prayers stay attached to that date when a PDF is corrected. The separate request form sends a private submission to the admin review queue.
 
-## Database Setup
+To import a dated PDF archive, install Poppler (`pdftotext`) on the machine running the import. Preview the dates and extraction count locally, then write to the configured database.
 
-```bash
-npm run db:init
-npm run db:seed
+```sh
+node scripts/import-prayer-lists.mjs "/path/to/Prayer Requests"
+node scripts/import-prayer-lists.mjs "/path/to/Prayer Requests" --write
 ```
 
-Or run both:
+The importer selects the amended edition when the archive contains both editions for one date. It retains each selected original PDF and its reading text in PostgreSQL. Re-importing updates changed PDFs in a single transaction and preserves member prayers. Keep private PDFs outside the repository and public assets.
 
-```bash
-npm run db:setup
-```
+## Switching the live site
 
-## Run
+Configure the identity and Postmark settings for the production origin, apply `npm run db:init`, and release the application. Verify the initial administrator, approve a member, check a PDF download, and import the archive into the intended database. Retire the old site-password environment variables after cutover. The old shared cookies do not grant access.
 
-```bash
-npm run dev
-```
-
-## Key Routes
-
-- Public:
-  - `/`
-  - `/calendar`
-  - `/studies`
-  - `/studies/[slug]`
-  - `/prayer`
-  - `/resources`
-- Gate/Auth:
-  - `/gate`
-  - `POST /api/auth/login`
-  - `POST /api/auth/logout`
-- Data APIs:
-  - `POST /api/prayer`
-  - `GET /api/verse?reference=John%203:16`
-- Admin:
-  - `/admin`
-  - `/admin/studies`
-  - `/admin/prayer`
-  - `/admin/content`
-
-## Notes
-
-- The site uses password-based access with user/admin separation.
-- Prayer requests are one-way and private; they do not publish publicly.
-- The admin prayer page is optimized for weekly review workflow.
-
+Once the old app is retired, apply `db/migrations/remove-studies.sql` to remove the retired study records. This cleanup is separate from ordinary database setup so it can be scheduled after cutover.
