@@ -5,10 +5,9 @@ import { saveMemberPassword } from "@/lib/member-password";
 import { maxPasswordLength, passwordHint, validNewPassword } from "@/lib/password-policy";
 import { inTransaction } from "@/lib/transaction";
 import { randomUUID } from "node:crypto";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { identity, requireMember } from "@/lib/auth";
+import { identity, requireMemberWrite, requireSameOriginWrite } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import {
   inspectInvitation,
@@ -17,7 +16,7 @@ import {
   type Delivery,
 } from "@/lib/invitations";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { hashIdentifier } from "@/lib/request";
+import { getClientIp, hashIdentifier } from "@/lib/request";
 
 const name = z.string().trim().min(1).max(80);
 const application = z.object({
@@ -28,6 +27,7 @@ const application = z.object({
 });
 
 export async function requestMembership(_: { done: boolean; message: string }, form: FormData) {
+  const h = await requireSameOriginWrite();
   const parsed = application.safeParse(Object.fromEntries(form));
   if (!parsed.success || parsed.data.birthday > new Date().toISOString().slice(0, 10)) {
     return {
@@ -36,11 +36,9 @@ export async function requestMembership(_: { done: boolean; message: string }, f
     };
   }
   const { first, last, email, birthday } = parsed.data;
-  const h = await headers();
-  const ip = h.get("x-vercel-forwarded-for") ?? h.get("x-forwarded-for") ?? "local";
   const limit = await enforceRateLimit({
     action: "membership-request",
-    identifier: hashIdentifier(ip),
+    identifier: hashIdentifier(getClientIp(h)),
     limit: 15,
     windowSeconds: 3600,
   });
@@ -84,6 +82,7 @@ const expired: InvitationState = {
 };
 
 export async function useInvitation(_: InvitationState, form: FormData): Promise<InvitationState> {
+  const h = await requireSameOriginWrite();
   const token = form.get("token");
   if (!validInvitation(token)) return unavailable;
   const intent = form.get("intent");
@@ -107,7 +106,7 @@ export async function useInvitation(_: InvitationState, form: FormData): Promise
   if (newPassword !== undefined && !validNewPassword(newPassword))
     return { ...setup, message: passwordHint };
   const result = await identity().api.acceptClubInvitation({
-    headers: await headers(),
+    headers: h,
     body: { token, newPassword },
   });
   if (result.status === "accepted")
@@ -116,6 +115,7 @@ export async function useInvitation(_: InvitationState, form: FormData): Promise
 }
 
 export async function signInWithPassword(_: { email: string; message: string }, form: FormData) {
+  const h = await requireSameOriginWrite();
   const input = form.get("email");
   const email = typeof input === "string" ? input.trim().toLowerCase() : "";
   const password = form.get("password");
@@ -127,12 +127,10 @@ export async function signInWithPassword(_: { email: string; message: string }, 
     password.length > maxPasswordLength
   )
     return invalid;
-  const h = await headers();
-  const ip = h.get("x-vercel-forwarded-for") ?? h.get("x-forwarded-for") ?? "local";
   const limits = await Promise.all([
     enforceRateLimit({
       action: "password-signin-ip",
-      identifier: hashIdentifier(ip),
+      identifier: hashIdentifier(getClientIp(h)),
       limit: 60,
       windowSeconds: 900,
     }),
@@ -155,7 +153,7 @@ export async function signInWithPassword(_: { email: string; message: string }, 
 }
 
 export async function setInitialPassword(_: string, form: FormData) {
-  const member = await requireMember();
+  const member = await requireMemberWrite();
   const password = form.get("newPassword");
   if (!validNewPassword(password)) return passwordHint;
   const saved = await inTransaction(sql, async (tx) => {
@@ -169,11 +167,11 @@ export async function setInitialPassword(_: string, form: FormData) {
 }
 
 export async function sendMySetupLink() {
-  const account = await requireMember();
+  const account = await requireMemberWrite();
   return deliveryMessages[await sendInvitation(sql, { kind: "send", memberId: account.id })];
 }
 
 export async function signOut() {
-  await identity().api.signOut({ headers: await headers() });
+  await identity().api.signOut({ headers: await requireSameOriginWrite() });
   redirect("/");
 }

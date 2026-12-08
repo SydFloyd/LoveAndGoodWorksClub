@@ -1,4 +1,4 @@
-import { sql } from "@/lib/db";
+import { sql } from "./db.ts";
 
 type RateLimitParams = {
   action: string;
@@ -13,31 +13,24 @@ type RateLimitResult = {
   retryAfterSeconds: number;
 };
 
-export async function enforceRateLimit(params: RateLimitParams): Promise<RateLimitResult> {
+export async function enforceRateLimit(params: RateLimitParams, db = sql): Promise<RateLimitResult> {
   const { action, identifier, limit, windowSeconds } = params;
   const nowEpoch = Math.floor(Date.now() / 1000);
   const windowStartEpoch = Math.floor(nowEpoch / windowSeconds) * windowSeconds;
 
-  const [row] = await sql<{ request_count: number }[]>`
-    insert into rate_limits (action, identifier, window_start, request_count)
-    values (
-      ${action},
-      ${identifier},
-      to_timestamp(${windowStartEpoch}),
-      1
+  const [row] = await db<{ request_count: number }[]>`
+    with expired as (
+      delete from rate_limits where window_start < now() - interval '2 days'
     )
+    insert into rate_limits (action, identifier, window_start, request_count)
+    values (${action}, ${identifier}, to_timestamp(${windowStartEpoch}), 1)
     on conflict (action, identifier, window_start)
     do update
-      set request_count = rate_limits.request_count + 1
+      set request_count = least(rate_limits.request_count, ${limit}) + 1
     returning request_count
   `;
-
-  await sql`
-    delete from rate_limits
-    where window_start < now() - interval '2 days'
-  `;
-
-  const requestCount = row?.request_count ?? 1;
+  if (!row) throw new Error("Could not record the rate limit attempt.");
+  const requestCount = row.request_count;
   const remaining = Math.max(0, limit - requestCount);
   const retryAfterSeconds = windowStartEpoch + windowSeconds - nowEpoch;
 

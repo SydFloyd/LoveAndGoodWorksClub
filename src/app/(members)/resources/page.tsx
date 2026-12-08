@@ -1,5 +1,6 @@
 import { requireMember } from "@/lib/auth";
 import { getResources } from "@/lib/data";
+import { isWebUrl } from "@/lib/validation";
 
 const categoryLabels: Record<string, string> = {
   BOOK: "Recommended Books",
@@ -42,9 +43,11 @@ export default async function ResourcesPage() {
               grouped[category].map((resource) => (
                 <article key={resource.id}>
                   <p className="resource-line">
-                    <a href={resource.url} target="_blank" rel="noreferrer">
-                      {resource.title}
-                    </a>
+                    {isWebUrl(resource.url) ? (
+                      <a href={resource.url} target="_blank" rel="noreferrer">
+                        {resource.title}
+                      </a>
+                    ) : resource.title}
                     {resource.description ? ` - ${resource.description}` : ""}
                   </p>
                 </article>

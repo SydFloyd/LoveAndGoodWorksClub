@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { loadPdfReader } from "@/lib/pdf-reader";
+import { isPrayerPdf, maxPrayerPdfBytes } from "@/lib/prayer-pdf";
 
 export function PrayerListUpload() {
   const selection = useRef(0);
@@ -13,18 +14,24 @@ export function PrayerListUpload() {
     const current = ++selection.current;
     setText("");
     setNotice("");
-    if (!file || file.size > 3 * 1024 * 1024) {
+    if (!file || !file.size || file.size > maxPrayerPdfBytes) {
       setBusy(false);
       if (file) setNotice("Choose a PDF up to 3 MB.");
       return;
     }
     setBusy(true);
     try {
+      const data = new Uint8Array(await file.arrayBuffer());
+      if (current !== selection.current) return;
+      if (!isPrayerPdf(data)) {
+        setNotice("Choose a valid PDF file.");
+        return;
+      }
       const reader = await loadPdfReader();
-      const task = reader.getDocument({ data: await file.arrayBuffer() });
-      const document = await task.promise;
       const pages: string[] = [];
+      const task = reader.getDocument({ data });
       try {
+        const document = await task.promise;
         for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
           if (current !== selection.current) return;
           const page = await document.getPage(pageNumber);

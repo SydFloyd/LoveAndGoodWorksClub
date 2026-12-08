@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { loadPdfReader } from "@/lib/pdf-reader";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 
-export function PrintPdf({ url }: { url: string }) {
+export function PrintPdf({ url, preview = false }: { url: string; preview?: boolean }) {
   const sheets = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   useEffect(() => {
@@ -24,16 +24,19 @@ export function PrintPdf({ url }: { url: string }) {
           scale: Math.min(2.5, 3200 / Math.max(original.width, original.height)),
         });
         const sheet = document.createElement("div");
-        const style = document.createElement("style");
-        style.textContent = `@page prayer${i} { size: ${original.width}pt ${original.height}pt; margin: 0; }`;
-        sheet.style.page = `prayer${i}`;
+        if (!preview) {
+          const style = document.createElement("style");
+          style.textContent = `@page prayer${i} { size: ${original.width}pt ${original.height}pt; margin: 0; }`;
+          sheet.style.page = `prayer${i}`;
+          sheet.append(style);
+        }
         const canvas = document.createElement("canvas");
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         canvas.setAttribute("aria-label", `PDF page ${i} of ${documentPdf.numPages}`);
         await page.render({ canvas, viewport }).promise;
         if (stopped) return;
-        sheet.append(style, canvas);
+        sheet.append(canvas);
         container.append(sheet);
         page.cleanup();
       }
@@ -47,7 +50,21 @@ export function PrintPdf({ url }: { url: string }) {
       void task?.destroy();
       container.replaceChildren();
     };
-  }, [url]);
+  }, [url, preview]);
+  const message =
+    status === "loading"
+      ? "Preparing pages…"
+      : status === "error"
+        ? "The preview is unavailable. Open or download the original PDF."
+        : "";
+  if (preview) {
+    return (
+      <div aria-label="Prayer list PDF" role="region" tabIndex={0} className="embedded-list">
+        <span role="status">{message}</span>
+        <div className="pdf-sheets" ref={sheets} />
+      </div>
+    );
+  }
   return (
     <>
       <div className="print-tools action-row">
@@ -61,13 +78,7 @@ export function PrintPdf({ url }: { url: string }) {
         <a className="button-outline" href={url + "?download"} download>
           Download PDF
         </a>
-        <span role="status">
-          {status === "loading"
-            ? "Preparing pages…"
-            : status === "error"
-              ? "The preview is unavailable. Download the original to print it."
-              : ""}
-        </span>
+        <span role="status">{message}</span>
       </div>
       <div className="pdf-sheets" ref={sheets} />
     </>

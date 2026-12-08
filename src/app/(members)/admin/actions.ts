@@ -8,33 +8,16 @@ import {
   markPrayerReviewed,
   updateResource,
 } from "@/lib/data";
-import { requireAdmin } from "@/lib/auth";
-import { adminResourceSchema } from "@/lib/validation";
+import { requireAdminWrite } from "@/lib/auth";
+import { adminResourceSchema, prayerReviewRedirect } from "@/lib/validation";
 
 function stringValue(formData: FormData, key: string) {
   const value = formData.get(key);
   return typeof value === "string" ? value : "";
 }
 
-function resolvePrayerReturnPath(returnTo: string) {
-  const fallback = "/admin/prayer";
-  const trimmed = returnTo.trim();
-  if (!trimmed.startsWith("/admin/prayer")) {
-    return fallback;
-  }
-  return trimmed;
-}
-
-function appendQueryParam(path: string, key: string, value: string) {
-  const [pathname, queryString = ""] = path.split("?", 2);
-  const query = new URLSearchParams(queryString);
-  query.set(key, value);
-  const nextQuery = query.toString();
-  return nextQuery ? `${pathname}?${nextQuery}` : pathname;
-}
-
 export async function createResourceAction(formData: FormData) {
-  await requireAdmin();
+  await requireAdminWrite();
   const parsed = adminResourceSchema.safeParse({
     category: stringValue(formData, "category"),
     title: stringValue(formData, "title"),
@@ -59,7 +42,7 @@ export async function createResourceAction(formData: FormData) {
 }
 
 export async function updateResourceAction(formData: FormData) {
-  await requireAdmin();
+  await requireAdminWrite();
   const parsed = adminResourceSchema.safeParse({
     category: stringValue(formData, "category"),
     title: stringValue(formData, "title"),
@@ -68,7 +51,7 @@ export async function updateResourceAction(formData: FormData) {
   });
   const id = Number(stringValue(formData, "id"));
 
-  if (!parsed.success || !Number.isFinite(id) || id <= 0) {
+  if (!parsed.success || !Number.isSafeInteger(id) || id <= 0) {
     redirect("/admin/content?error=invalid-resource-update");
   }
 
@@ -86,9 +69,9 @@ export async function updateResourceAction(formData: FormData) {
 }
 
 export async function deleteResourceAction(formData: FormData) {
-  await requireAdmin();
+  await requireAdminWrite();
   const id = Number(stringValue(formData, "id"));
-  if (!Number.isFinite(id) || id <= 0) {
+  if (!Number.isSafeInteger(id) || id <= 0) {
     redirect("/admin/content?error=invalid-resource-delete");
   }
 
@@ -100,17 +83,17 @@ export async function deleteResourceAction(formData: FormData) {
 }
 
 export async function markPrayerReviewedAction(formData: FormData) {
-  await requireAdmin();
+  await requireAdminWrite();
   const idRaw = stringValue(formData, "id");
-  const note = stringValue(formData, "reviewerNote");
-  const returnTo = resolvePrayerReturnPath(stringValue(formData, "returnTo"));
+  const note = stringValue(formData, "reviewerNote").trim();
+  const returnTo = stringValue(formData, "returnTo");
   const id = Number(idRaw);
 
-  if (!Number.isFinite(id)) {
-    redirect(appendQueryParam(returnTo, "error", "invalid-id"));
+  if (!Number.isSafeInteger(id) || id <= 0 || note.length > 500 || note.includes("\0")) {
+    redirect(prayerReviewRedirect(returnTo, "error", "invalid-review"));
   }
 
-  await markPrayerReviewed(id, note.trim());
+  await markPrayerReviewed(id, note);
   revalidatePath("/admin/prayer");
-  redirect(appendQueryParam(returnTo, "updated", "1"));
+  redirect(prayerReviewRedirect(returnTo, "updated", "1"));
 }

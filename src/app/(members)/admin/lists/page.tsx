@@ -1,19 +1,20 @@
 import { redirect } from "next/navigation";
 import { createHash } from "node:crypto";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, requireAdminWrite } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { PrayerListUpload } from "@/components/PrayerListUpload";
 import { dateField } from "@/lib/prayer-lists";
+import { isPrayerPdf, maxPrayerPdfBytes } from "@/lib/prayer-pdf";
 
 async function publish(form: FormData) {
   "use server";
-  await requireAdmin();
+  await requireAdminWrite();
   const date = dateField.safeParse(form.get("date"));
   const file = form.get("pdf");
-  if (!date.success || !(file instanceof File) || !file.size || file.size > 3 * 1024 * 1024)
+  if (!date.success || !(file instanceof File) || !file.size || file.size > maxPrayerPdfBytes)
     redirect("/admin/lists?error=file");
   const bytes = Buffer.from(await file.arrayBuffer());
-  if (bytes.subarray(0, 5).toString() !== "%PDF-") redirect("/admin/lists?error=file");
+  if (!isPrayerPdf(bytes)) redirect("/admin/lists?error=file");
   const paragraphs = String(form.get("text") || "")
     .trim()
     .split(/\n\s*\n/)

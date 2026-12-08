@@ -3,12 +3,12 @@
 import { inTransaction } from "@/lib/transaction";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminWrite } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { sendInvitation } from "@/lib/invitations";
 
 export async function reviewMember(form: FormData) {
-  await requireAdmin();
+  await requireAdminWrite();
   const id = form.get("id");
   const decision = form.get("decision");
   if (typeof id !== "string") return;

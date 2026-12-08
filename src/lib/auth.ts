@@ -11,6 +11,7 @@ import { notFound, redirect } from "next/navigation";
 import { Pool } from "pg";
 import { cache } from "react";
 import { sql } from "@/lib/db";
+import { isSameOriginWrite } from "@/lib/request";
 
 function configureAuth() {
   const { BETTER_AUTH_SECRET, BETTER_AUTH_URL, DATABASE_URL } = process.env;
@@ -60,6 +61,7 @@ function configureAuth() {
               }),
             },
             async (ctx) => {
+              if (!ctx.headers || !isSameOriginWrite(ctx.headers)) throw ctx.error("FORBIDDEN");
               const result = await redeemInvitation(sql, ctx.body.token, ctx.body.newPassword);
               if (result.status !== "accepted") return ctx.json({ status: result.status });
               const user = await ctx.context.internalAdapter.findUserById(result.userId);
@@ -117,4 +119,20 @@ export async function requireAdmin() {
   const account = await requireMember();
   if (!account.profile.is_admin) notFound();
   return account;
+}
+
+export async function requireSameOriginWrite() {
+  const requestHeaders = await headers();
+  if (!isSameOriginWrite(requestHeaders)) notFound();
+  return requestHeaders;
+}
+
+export async function requireMemberWrite() {
+  await requireSameOriginWrite();
+  return requireMember();
+}
+
+export async function requireAdminWrite() {
+  await requireSameOriginWrite();
+  return requireAdmin();
 }

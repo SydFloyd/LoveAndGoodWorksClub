@@ -2,21 +2,25 @@ import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { DeletePrayerComment } from "@/components/DeletePrayerComment";
-import { requireMember } from "@/lib/auth";
+import { PrintPdf } from "@/components/PrintPdf";
+import { requireMember, requireMemberWrite } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dateField, getPrayerList, issueDate } from "@/lib/prayer-lists";
 
 async function sharePrayer(form: FormData) {
   "use server";
-  const account = await requireMember();
+  const account = await requireMemberWrite();
   const date = dateField.safeParse(form.get("date"));
   if (!date.success) notFound();
-  const body = String(form.get("prayer") ?? "").trim();
-  if (!body || body.length > 3000)
+  const input = form.get("prayer");
+  const body = typeof input === "string" ? input.trim() : "";
+  if (!body || body.length > 3000 || body.includes("\0"))
     redirect(`/prayer?list=${date.data}&error=prayer#member-prayers`);
   const rows = await sql`
     insert into list_prayers (published_on, author_id, body)
-    select published_on, ${account.id}, ${body} from prayer_lists where published_on = ${date.data}
+    select p.published_on, m.user_id, ${body} from prayer_lists p
+    join members m on m.user_id = ${account.id} and m.status = 'approved'
+    where p.published_on = ${date.data}
     returning id`;
   if (!rows.length) notFound();
   redirect(`/prayer?list=${date.data}&posted=1#member-prayers`);
@@ -24,7 +28,7 @@ async function sharePrayer(form: FormData) {
 
 async function deletePrayerComment(listDate: string, commentId: string) {
   "use server";
-  const account = await requireMember();
+  const account = await requireMemberWrite();
   const date = dateField.safeParse(listDate);
   if (!date.success || typeof commentId !== "string" || !/^[1-9]\d{0,18}$/.test(commentId)) notFound();
   const removed = await sql`
@@ -46,13 +50,13 @@ export default async function PrayerPage({
   if (params.list !== undefined && !dateField.safeParse(params.list).success) notFound();
   const list = await getPrayerList(params.list);
   if (params.list && !list) notFound();
-  const pdf = list && `/prayer/${list.date}/pdf`;
   const prayers = list
     ? await sql<{ id: string; first_name: string; last_name: string; body: string; is_own: boolean }[]>`
     select p.id::text, m.first_name, m.last_name, p.body, p.author_id = ${account.id} as is_own
     from list_prayers p join members m on m.user_id = p.author_id
     where p.published_on = ${list.date} order by p.posted_at, p.id`
     : [];
+  const pdf = list ? `/prayer/${list.date}/pdf` : "";
   return (
     <>
       {params.password === "saved" && <p className="card" role="status">Your password is saved. Use your email and password next time you sign in.</p>}
@@ -100,14 +104,7 @@ export default async function PrayerPage({
               </div>
             ) : (
               <>
-                <object
-                  className="embedded-list"
-                  data={pdf}
-                  type="application/pdf"
-                  aria-label="Prayer list PDF"
-                >
-                  <a href={pdf}>Read the original PDF</a>
-                </object>
+                <PrintPdf key={pdf} url={pdf} preview />
                 <a href={pdf} target="_blank" rel="noreferrer">
                   Open PDF in a new tab
                 </a>
