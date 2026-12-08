@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
+import { DeletePrayerComment } from "@/components/DeletePrayerComment";
 import { requireMember } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dateField, getPrayerList, issueDate } from "@/lib/prayer-lists";
@@ -20,10 +22,24 @@ async function sharePrayer(form: FormData) {
   redirect(`/prayer?list=${date.data}&posted=1#member-prayers`);
 }
 
+async function deletePrayerComment(listDate: string, commentId: string) {
+  "use server";
+  const account = await requireMember();
+  const date = dateField.safeParse(listDate);
+  if (!date.success || typeof commentId !== "string" || !/^[1-9]\d{0,18}$/.test(commentId)) notFound();
+  const removed = await sql`
+    delete from list_prayers p using members m
+    where p.published_on = ${date.data} and p.id::text = ${commentId}
+      and p.author_id = ${account.id} and m.user_id = p.author_id and m.status = 'approved'
+    returning p.id`;
+  revalidatePath("/prayer");
+  redirect(`/prayer?list=${date.data}&deleted=${removed.length ? "1" : "unavailable"}#member-prayers`);
+}
+
 export default async function PrayerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ list?: string; error?: string; posted?: string; password?: string }>;
+  searchParams: Promise<{ list?: string; error?: string; posted?: string; password?: string; deleted?: string }>;
 }) {
   const account = await requireMember();
   const params = await searchParams;
@@ -32,8 +48,9 @@ export default async function PrayerPage({
   if (params.list && !list) notFound();
   const pdf = list && `/prayer/${list.date}/pdf`;
   const prayers = list
-    ? await sql<{ id: string; first_name: string; last_name: string; body: string }[]>`
-    select p.id, m.first_name, m.last_name, p.body from list_prayers p join members m on m.user_id = p.author_id
+    ? await sql<{ id: string; first_name: string; last_name: string; body: string; is_own: boolean }[]>`
+    select p.id::text, m.first_name, m.last_name, p.body, p.author_id = ${account.id} as is_own
+    from list_prayers p join members m on m.user_id = p.author_id
     where p.published_on = ${list.date} order by p.posted_at, p.id`
     : [];
   return (
@@ -100,12 +117,17 @@ export default async function PrayerPage({
           <section className="card stack list-sheet" id="member-prayers">
             <h2>Member prayers</h2>
             <p>Prayers shared here are visible to club members reading this list.</p>
+            {params.deleted === "1" && <p role="status">Your comment was deleted.</p>}
+            {params.deleted === "unavailable" && <p role="status">That comment is no longer available to delete.</p>}
             {prayers.map((p) => (
               <article className="posted-prayer" key={p.id}>
                 <strong>
                   {p.first_name} {p.last_name}
                 </strong>
                 <p>{p.body}</p>
+                {p.is_own && (
+                  <DeletePrayerComment action={deletePrayerComment.bind(null, list.date, p.id)} />
+                )}
               </article>
             ))}
             {params.error && <p role="alert">Enter a prayer of up to 3,000 characters.</p>}
